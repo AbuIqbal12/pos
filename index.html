@@ -120,7 +120,7 @@ async function doLogin(){const e=V('lu').trim().toLowerCase(),p=V('lp'),m=t=>{$(
   try{const{data,error}=await sb.auth.signInWithPassword({email:e,password:p});if(error){m(/not confirmed/i.test(error.message)?idErr(error.message):'Email atau kata sandi salah.');return}
     await enter(data.session)}catch(x){m(x.message||'Gagal masuk.')}}
 async function logout(){stopSync();phMissing=false;phVer=null;usersAt=0;lastVer=null;try{await sb.auth.signOut()}catch(e){}U=null;D=emptyD();cart=[];login()}
-function shell(){$('#root').innerHTML=`<div class="app"><nav><h1>Abu <span>Iqbal</span></h1>${LOGO.replace('class="lg"','class="lgn"')}${NAV.filter(n=>!n[2]||owner()).map(n=>`<button class="${pg==n[0]?'on':''}" onclick="navTo('${n[0]}')">${n[1]}</button>`).join('')}<button style="margin-top:auto" onclick="logout()">Keluar (${esc(U.n)})</button></nav><main id="pg"></main></div>`;render();if(owner())abLoad(true)}
+function shell(){$('#root').innerHTML=`<div class="app"><nav><h1>Abu <span>Iqbal</span></h1>${LOGO.replace('class="lg"','class="lgn"')}${NAV.filter(n=>!n[2]||owner()).map(n=>`<button class="${pg==n[0]?'on':''}" onclick="navTo('${n[0]}')">${n[1]}</button>`).join('')}<button style="margin-top:auto" onclick="logout()">Keluar (${esc(U.n)})</button></nav><main id="pg"></main></div>`;render();if(owner()){abLoad(true).then(()=>autoPay()).catch(()=>{})}}
 
 /* ===== KASIR & KAS TOKO ===== */
 async function openSh(){const a=N('oc');if(V('oc')===''||a<0)return $('#oce').textContent='Isi uang awal (boleh 0).';
@@ -353,7 +353,7 @@ const stkSort=(a,b)=>ST.o=='c'?((a.i.cat||'~').localeCompare(b.i.cat||'~','id')|
 function stkLocs(){if(ST.l!='all'&&!D.loc.some(l=>l.id==ST.l))ST.l='all';return ST.l=='all'?D.loc:D.loc.filter(l=>l.id==ST.l)}
 function stkRows(){const ls=stkLocs();
   return D.ing.filter(i=>i.n.toLowerCase().includes(ST.q.toLowerCase())&&(!ST.c||(i.cat||'')===ST.c)).map(i=>{
-    const cells=ls.map(l=>stkRel(i,l.id)?{l:l.id,q:bal(l.id,i.id)}:{l:l.id,q:null}),rc=cells.filter(c=>c.q!=null),tot=rc.reduce((a,c)=>a+c.q,0);
+    const cells=ls.map(l=>stkRel(i,l.id)?{l:l.id,q:bal(l.id,i.id)}:{l:l.id,q:null}),rc=cells.filter(c=>c.q!=null),lo=linkOnline(),dup=lo&&ls.some(l=>l.id==lo)&&ls.some(l=>/^\s*condet\s*1\s*$/i.test(l.n)),tot=rc.filter(c=>!(dup&&c.l==lo)).reduce((a,c)=>a+c.q,0);
     const st=!rc.length?'-':rc.every(c=>c.q<=0)?'Habis':rc.some(c=>c.q<=i.min)?'Menipis':'Aman';
     return{i,cells,tot,st,val:tot*i.c}
   }).sort(stkSort).filter(r=>ST.s=='all'||(ST.s=='low'&&(r.st=='Menipis'||r.st=='Habis'))||(ST.s=='out'&&r.st=='Habis')||(ST.s=='ok'&&r.st=='Aman'))}
@@ -527,7 +527,7 @@ function render(){const t=NAV.find(n=>n[0]==pg)[1],sl=pg=='pos'||pg=='exp'||(pg=
 
 /* ===== DASHBOARD SEDERHANA ===== */
 let DL='all';
-function lowItems(locs){const out=[];for(const i of D.ing){let w=null;for(const l of locs){if(!stkRel(i,l.id))continue;const q=bal(l.id,i.id);if(q<=i.min&&(w==null||q<w.q))w={q,l:l.n}}if(w)out.push({i,q:w.q,l:w.l})}return out.sort((a,b)=>a.q-b.q)}
+function lowItems(locs){const out=[],lo=linkOnline();for(const i of D.ing){let w=null;for(const l of locs){if(l.id==lo&&locs.some(x=>/^\s*condet\s*1\s*$/i.test(x.n)))continue;if(!stkRel(i,l.id))continue;const q=bal(l.id,i.id);if(q<=i.min&&(w==null||q<w.q))w={q,l:l.n}}if(w)out.push({i,q:w.q,l:w.l})}return out.sort((a,b)=>a.q-b.q)}
 function dash(){
   if(DL!='all'&&!D.loc.some(l=>l.id==DL))DL='all';
   const td=ld(),mo=td.slice(0,8)+'01',locs=DL=='all'?D.loc:D.loc.filter(l=>l.id==DL);
@@ -678,7 +678,7 @@ async function doLoad(parts,sl){
     else{const rows=await fetchAll('stock',[['loc_id'],['item_id']]),b={};rows.forEach(s=>{(b[s.loc_id]=b[s.loc_id]||{})[s.item_id]=+s.qty});N.bal=b}})());
   if(has('hist'))jobs.push((async()=>{
     const fl=new Date(SFL+'T00:00:00').toISOString(),[mo,ex,tr,sa,au,td]=await Promise.all([fetchAll('movements',[['t','desc']]),own?fetchAll('expenses',[['t','desc']],r=>r.gte('t',fl)):fetchAll('expenses',[['t','desc']],r=>r.gte('t',fl)),fetchAll('transfers',[['t','desc']]),own?fetchAll('sales',[['t','desc']],r=>r.gte('t',fl)):[],own?lim('audit','t',100):[],own?Promise.resolve(null):todayRpc()]);
-    N.mv=mo.map(m=>({id:m.id,t:+new Date(m.t),l:m.loc_id,i:m.item_id,q:+m.qty,type:m.type,reason:m.reason||'',u:m.user_name,ref:m.ref||'',st:m.status||'Selesai',vr:m.void_reason||'',vb:m.void_by||''}));
+    N.mv=mo.map(m=>({ba:m.balance_after==null?null:+m.balance_after,id:m.id,t:+new Date(m.t),l:m.loc_id,i:m.item_id,q:+m.qty,type:m.type,reason:m.reason||'',u:m.user_name,ref:m.ref||'',st:m.status||'Selesai',vr:m.void_reason||'',vb:m.void_by||''}));
     if(own)N.sales=sa.map(mapSale);else if(td)N.sales=td.map(mapSaleLite);
     N.tr=tr.map(t=>({id:t.id,t:+new Date(t.t),f:t.from_loc,to:t.to_loc,i:t.item_id,q:+t.qty,st:t.status,vr:t.void_reason||'',vb:t.void_by||''}));
     N.exp=ex.map(e=>({id:e.id,t:+new Date(e.t),d:e.d,l:e.loc_id,c:e.cat,a:+e.amount,n:e.note,u:e.user_name,uid:e.user_id||'',emp:e.employee_name||'',eid:e.employee_id||'',st:e.status||'Selesai',vr:e.void_reason||'',vb:e.void_by||''}));
@@ -778,10 +778,10 @@ const RFC={};
 async function refillLoad(l,i){const k=l+'|'+i;if(RFC[k])return RFC[k];
   const r=await sb.from('movements').select('*').eq('loc_id',l).eq('item_id',i).eq('type','Barang masuk').order('t',{ascending:false}).limit(5);
   if(r.error)throw r.error;
-  RFC[k]=(r.data||[]).map(m=>({l,i,t:+new Date(m.t),q:+m.qty,n:m.reason||'',u:m.user_name||'',st:m.status||'Selesai'})).filter(x=>x.st!=='Batal');return RFC[k]}
+  RFC[k]=(r.data||[]).map(m=>({ba:m.balance_after==null?null:+m.balance_after,l,i,t:+new Date(m.t),q:+m.qty,n:m.reason||'',u:m.user_name||'',st:m.status||'Selesai'})).filter(x=>x.st!=='Batal');return RFC[k]}
 const afterBal=(l,i,t)=>{let b=bal(l,i);for(const m of D.mv){if(m.l==l&&m.i==i&&m.t>t)b-=m.q}return Math.round(b*1000)/1000};
 function refillH(rows,u,ln){if(!rows.length)return `<p class="mut" style="margin:0">Barang ini belum pernah diisi di ${esc(ln)}.</p>`;const x=rows[0];
-  return `<div class="last">Isi stok terakhir di ${esc(ln)}: stok akhir jadi <b>${nq(afterBal(x.l,x.i,x.t))} ${u}</b> <span class="mut">(ditambah ${nq(x.q)} ${u})</span> pada <b>${dt(x.t)}</b>${x.u?' oleh '+esc(x.u):''}${x.n?' • '+esc(x.n):''}</div>${rows.length>1?`<table><tr><th>Waktu</th><th>Stok akhir</th><th>Ditambah</th><th>Catatan</th><th>Oleh</th></tr>${rows.map(m=>`<tr><td>${dt(m.t)}</td><td><b>${nq(afterBal(m.l,m.i,m.t))} ${u}</b></td><td>+${nq(m.q)} ${u}</td><td>${esc(m.n)}</td><td>${esc(m.u)}</td></tr>`).join('')}</table>`:''}`}
+  return `<div class="last">Isi stok terakhir di ${esc(ln)}: stok akhir jadi <b>${nq(x.ba!=null?x.ba:afterBal(x.l,x.i,x.t))} ${u}</b> <span class="mut">(ditambah ${nq(x.q)} ${u})</span> pada <b>${dt(x.t)}</b>${x.u?' oleh '+esc(x.u):''}${x.n?' • '+esc(x.n):''}</div>${rows.length>1?`<table><tr><th>Waktu</th><th>Stok akhir</th><th>Ditambah</th><th>Catatan</th><th>Oleh</th></tr>${rows.map(m=>`<tr><td>${dt(m.t)}</td><td><b>${nq(m.ba!=null?m.ba:afterBal(m.l,m.i,m.t))} ${u}</b></td><td>+${nq(m.q)} ${u}</td><td>${esc(m.n)}</td><td>${esc(m.u)}</td></tr>`).join('')}</table>`:''}`}
 function refillShow(){const el=$('#srf');if(!el)return;const i=V('si'),l=V('sc2');if(!i||!l){el.innerHTML='';return}
   const I=ing(i),ln=lname(l),k=l+'|'+i;
   if(RFC[k]){el.innerHTML=refillH(RFC[k],I.u,ln);return}
@@ -805,7 +805,7 @@ const mok=m=>m.st!=='Batal';
 const voidMsg=x=>isMissingFn(x)?'Fitur void belum aktif. Minta owner menjalankan supabase-patch-void.sql di Supabase SQL Editor.':((x&&x.message)||String(x));
 const mvVoidNote=m=>m.vr?`<div class="mut" style="font-size:12px;white-space:normal;max-width:220px">Dibatalkan: ${esc(m.vr)}${m.vb?' • oleh '+esc(m.vb):''}</div>`:'';
 function canVoidMv(m){
-  if(!U||m.id==null||!mok(m)||/void/i.test(m.type||''))return false;
+  if(!U||m.id==null||!mok(m)||/void|sinkron/i.test(m.type||''))return false;
   if(D.tr.some(t=>String(t.id)===String(m.ref))||D.sales.some(s=>s.id===m.ref))return false;
   if(owner())return true;
   return m.u===U.n&&U.locs.includes(m.l)&&dayOf(m.t)===ld()}
@@ -894,19 +894,19 @@ async function doVoidAbs(id){const r=V('avr').trim();if(!r)return $('#ave').text
   try{await rpc('void_absence',{p_id:id,p_reason:r});closeM();toast('Catatan dibatalkan');await abLoad(true)}catch(x){fail('ave',x)}}
 
 /* ===== POTONGAN GAJI DARI CATATAN TIDAK HADIR ===== */
-let HR={div:30,kinds:['Alpha','Izin'],miss:false,loaded:false};
+let HR={div:30,kinds:['Alpha','Izin','Sakit','Cuti'],auto:true,miss:false,loaded:false};
 const abRows=(eid,mo)=>(AB.rows||[]).filter(x=>x.st==='Tercatat'&&String(x.eid)===String(eid)&&x.d.slice(0,7)===mo&&HR.kinds.includes(x.k));
 const abPerDay=sal=>Math.round(sal/Math.max(1,HR.div));
 const abDed=(eid,mo,sal)=>abRows(eid,mo).length*abPerDay(sal);
 async function hrLoad(){if(HR.loaded||HR.miss||!U||!owner())return;
   try{const r=await sb.from('hr_settings').select('*').limit(1);
     if(r.error){if(/hr_settings|schema cache|does not exist/i.test(r.error.message||''))HR.miss=true;return}
-    const x=(r.data||[])[0];if(x){HR.div=+x.divisor||30;HR.kinds=Array.isArray(x.kinds)?x.kinds:HR.kinds}HR.loaded=true}catch(e){}}
+    const x=(r.data||[])[0];if(x){HR.div=+x.divisor||30;HR.auto=x.auto_pay!==false}HR.loaded=true}catch(e){}}
 function payRefreshView(){if(!$('#payt'))return;if(D.pay&&D.pay.rows){$('#payt').innerHTML=payTblH(D.pay.rows);const d=$('#payd');if(d)d.innerHTML=payDetailH()}const h=$('#hrs');if(h)h.innerHTML=hrCardH()}
-function hrCardH(){return `<b>Aturan potongan gaji karena tidak hadir</b><p class="mut">Potongan per hari = gaji pokok ÷ jumlah hari per bulan. Dihitung otomatis dari menu Tidak Hadir (catatan yang dibatalkan tidak dihitung).${HR.miss?' <b style="color:var(--er)">Pengaturan belum bisa disimpan: jalankan supabase-patch-potongan-gaji.sql di Supabase.</b>':''}</p><div class="f"><div><label for="hrd">Jumlah hari per bulan (pembagi)</label><input id="hrd" type="number" min="1" max="31" value="${HR.div}"></div><div><label>Yang dipotong</label><div style="display:flex;gap:14px;flex-wrap:wrap;padding-top:6px">${abKinds.map(k=>`<label style="display:flex;gap:6px;align-items:center;font-weight:600"><input type="checkbox" class="hrk" value="${k}" ${HR.kinds.includes(k)?'checked':''}> ${k}</label>`).join('')}</div></div><button class="btn" onclick="saveHr()">Simpan aturan</button></div><div id="hre" class="err"></div>`}
-async function saveHr(){const d=Math.round(+V('hrd')),ks=[...document.querySelectorAll('.hrk:checked')].map(c=>c.value);
+function hrCardH(){return `<b>Aturan gaji</b><p class="mut">Semua keterangan tidak hadir (Alpha, Izin, Sakit, Cuti) memotong gaji. Potongan per hari = gaji pokok ÷ jumlah hari per bulan. Dihitung otomatis dari menu Tidak Hadir (catatan yang dibatalkan tidak dihitung).${HR.miss?' <b style="color:var(--er)">Pengaturan belum bisa disimpan dan gaji otomatis belum aktif: jalankan supabase-patch-gaji-otomatis-online.sql di Supabase.</b>':''}</p><div class="f"><div><label for="hrd">Jumlah hari per bulan (pembagi)</label><input id="hrd" type="number" min="1" max="31" value="${HR.div}"></div><div><label for="hra">Bayar gaji otomatis tiap awal bulan</label><select id="hra"><option value="1" ${HR.auto?'selected':''}>Ya (dicatat saat bos membuka aplikasi tanggal 1 atau sesudahnya)</option><option value="0" ${HR.auto?'':'selected'}>Tidak</option></select></div><button class="btn" onclick="saveHr()">Simpan aturan</button></div><div id="hre" class="err"></div>`}
+async function saveHr(){const d=Math.round(+V('hrd')),au=V('hra')!=='0';
   if(!(d>=1&&d<=31))return $('#hre').textContent='Jumlah hari harus antara 1 dan 31.';
-  try{await rpc('set_hr_settings',{p_divisor:d,p_kinds:ks});HR.div=d;HR.kinds=ks;HR.loaded=true;HR.miss=false;toast('Aturan potongan disimpan');payRefreshView()}
+  try{await rpc('set_hr_settings',{p_divisor:d,p_kinds:['Alpha','Izin','Sakit','Cuti'],p_auto:au});HR.div=d;HR.auto=au;HR.loaded=true;HR.miss=false;toast('Aturan gaji disimpan');payRefreshView()}
   catch(x){if(/could not find the function|PGRST202/i.test((x.message||'')+(x.code||''))){HR.miss=true;payRefreshView()}else $('#hre').textContent=x.message}}
 
 /* ===== BERSIHKAN DATA LAMA (> 2 bulan) ===== */
@@ -915,6 +915,38 @@ function askPurge(){modal(`<h3>Bersihkan data lebih dari 2 bulan?</h3><p>Data la
 async function doPurge(){if(busy)return;busy=1;
   try{const r=await rpc('purge_old_data',{p_months:2});closeM();await sync();toast('Selesai: '+nf(r.penjualan)+' penjualan, '+nf(r.pengeluaran)+' pengeluaran, '+nf(r.stok)+' catatan stok dipindahkan ke arsip')}
   catch(x){fail('pue',x)}finally{busy=0}}
+
+/* ===== GAJI OTOMATIS AWAL BULAN ===== */
+const prevMonth=()=>{const[y,m]=ld().slice(0,7).split('-').map(Number),d=new Date(y,m-2,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+const lastDayOf=mo=>{const[y,m]=mo.split('-').map(Number);return mo+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0')};
+async function addExpAny(args){try{await rpc('add_expense_any',args)}catch(x0){if(!/could not find the function|PGRST202/i.test((x0.message||'')+(x0.code||'')))throw x0;await rpc('add_expense',args)}}
+let APB=false;
+async function autoPay(){
+  if(APB||!U||!owner()||payMissing||empMissing||!D.loc.length)return;
+  const mo=prevMonth(),flag='aiap_'+mo;try{if(localStorage.getItem(flag))return}catch(e){}
+  APB=true;
+  try{
+    await hrLoad();if(!HR.loaded||!HR.auto)return;          // wajib sudah ada pengaturan tersimpan, dan harus aktif
+    await abLoad(true);if(AB.miss||!AB.rows)return;          // catatan tidak hadir harus sudah termuat
+    await sync(['hist']);                                    // data pengeluaran terbaru (cegah dobel)
+    const rows=await payLoad(mo,true);if(!rows)return;
+    const tag='Gaji otomatis '+mo;let n=0,tot=0;
+    for(const r of rows){
+      if(!r.on||!(r.salary>0))continue;
+      if(D.exp.some(e=>e.c==='Gaji'&&String(e.eid)===String(r.id)&&(e.n||'').includes(tag)))continue;   // sudah pernah (termasuk yang dibatalkan)
+      const ded=abDed(r.id,mo,r.salary),days=abRows(r.id,mo).length,left=r.salary-r.bon-ded-r.paid;
+      if(left<=0)continue;
+      const note=tag+' (gaji '+nf(r.salary)+(r.bon?' − bon '+nf(r.bon):'')+(ded?' − potongan tidak hadir '+days+' hari '+nf(ded):'')+(r.paid?' − sudah dibayar '+nf(r.paid):'')+')';
+      await addExpAny({p_loc:r.loc||D.loc[0].id,p_d:lastDayOf(mo),p_cat:'Gaji',p_amount:left,p_note:note,p_employee:r.id});
+      n++;tot+=left}
+    try{localStorage.setItem(flag,'1')}catch(e){}
+    if(n){if(D.pay)D.pay.stale=true;await sync(['hist','core']);toast('Gaji '+mo+' dibayar otomatis: '+n+' karyawan, total '+rp(tot))}
+  }catch(x){toast('Gaji otomatis gagal: '+(x.message||x),0)}
+  finally{APB=false}}
+setInterval(()=>{if(U&&owner()&&!document.hidden)autoPay()},1800000);
+
+/* ===== CABANG ONLINE = STOK SAMA DENGAN CONDET 1 ===== */
+const linkOnline=()=>{const o=D.loc.find(l=>/^\s*online\s*$/i.test(l.n)),m=D.loc.find(l=>/^\s*condet\s*1\s*$/i.test(l.n));return o&&m?o.id:null};
 
 boot();
 </script></body></html>
