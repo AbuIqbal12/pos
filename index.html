@@ -173,11 +173,14 @@ async function recv(id){try{await rpc('transfer_receive',{p_id:id});await sync()
 
 
 /* ===== CABANG & AKUN ===== */
-async function addLoc(){const n=V('ln').trim();if(!n)return $('#lerr').textContent='Nama cabang wajib diisi.';
-  try{await rpc('add_location',{p_name:n});await sync();toast('Cabang ditambahkan. Salin produk lewat menu Produk.')}catch(e){fail('lerr',e)}}
-async function saveLocName(id){const n=V('rn').trim();if(!n)return $('#rne').textContent='Nama wajib diisi.';
-  try{await wr(sb.from('locations').update({name:n}).eq('id',id));aud('Ubah nama cabang',n);closeM();await sync();toast('Nama cabang diubah')}catch(e){fail('rne',/duplicate|unique/i.test(e.message)?{message:'Nama sudah dipakai.'}:e)}}
-async function doDelLoc(id){try{await rpc('delete_location',{p_id:id});closeM();await sync();toast('Cabang dihapus')}catch(e){fail(null,e)}}
+const locDup=(n,id)=>D.loc.some(l=>l.id!=id&&l.n.trim().toLowerCase()===n.trim().toLowerCase());
+async function addLoc(){const n=V('ln').trim().replace(/\s+/g,' ');if(!n)return $('#lerr').textContent='Nama cabang wajib diisi.';
+  if(locDup(n))return $('#lerr').textContent='Nama cabang "'+n+'" sudah dipakai.';
+  try{await rpc('add_location',{p_name:n});await sync();refreshAllLoc();toast('Cabang ditambahkan. Salin produk lewat menu Produk.')}catch(e){fail('lerr',/duplicate|unique/i.test(e.message)?{message:'Nama cabang sudah dipakai.'}:e)}}
+async function saveLocName(id){const n=V('rn').trim().replace(/\s+/g,' ');if(!n)return $('#rne').textContent='Nama wajib diisi.';
+  if(locDup(n,id))return $('#rne').textContent='Nama sudah dipakai cabang lain.';
+  try{await wr(sb.from('locations').update({name:n}).eq('id',id));aud('Ubah nama cabang',n);closeM();await sync();refreshAllLoc();toast('Nama cabang diubah')}catch(e){fail('rne',/duplicate|unique/i.test(e.message)?{message:'Nama sudah dipakai.'}:e)}}
+async function doDelLoc(id){try{await rpc('delete_location',{p_id:id});closeM();await sync();refreshAllLoc();toast('Cabang dihapus')}catch(e){fail(null,e)}}
 const sel=s=>[...document.querySelectorAll(s+' .lc:checked')].map(c=>c.value);
 const lchk=(s=[])=>D.loc.map(l=>`<label style="display:inline-flex;gap:6px;align-items:center;margin-right:12px;color:var(--ink)"><input type="checkbox" class="lc" value="${l.id}" style="width:auto;min-height:0" ${s.includes(l.id)?'checked':''}>${esc(l.n)}</label>`).join('');
 
@@ -337,7 +340,7 @@ function csv(){const L=D.sales.filter(x=>inR(x,R.f,R.t,R.l)),r=[['No','Waktu','L
 
 function renLoc(id){const l=D.loc.find(x=>x.id==id);modal(`<h3>Ubah nama cabang</h3><label for="rn">Nama cabang</label><input id="rn" value="${esc(l.n)}"><div id="rne" class="err"></div><br><button class="btn" onclick="saveLocName('${id}')">Simpan</button> <button class="btn g" onclick="closeM()">Batal</button>`)}
 
-function delLoc(id){const l=D.loc.find(x=>x.id==id);modal(`<h3>Hapus cabang ${esc(l.n)}?</h3><p>Stok cabang ini ikut dihapus dan akun staf yang hanya bertugas di sini akan kehilangan cabangnya. Riwayat transaksi lama tetap tersimpan.</p><button class="btn r" onclick="doDelLoc('${id}')">Hapus</button> <button class="btn g" onclick="closeM()">Batal</button>`)}
+function delLoc(id){const l=D.loc.find(x=>x.id==id),ne=D.emps.filter(e=>e.loc==id).length,nu=D.users.filter(u=>u.role=='staff'&&u.locs.includes(id)).length;modal(`<h3>Hapus cabang ${esc(l.n)}?</h3>${ne||nu?`<p style="color:var(--er)">Cabang ini masih dipakai oleh ${nu?nu+' akun staf':''}${ne&&nu?' dan ':''}${ne?ne+' karyawan':''}. Atur ulang cabang mereka setelah dihapus.</p>`:''}<p>Stok cabang ini ikut dihapus dan akun staf yang hanya bertugas di sini akan kehilangan cabangnya. Riwayat transaksi lama tetap tersimpan.</p><button class="btn r" onclick="doDelLoc('${id}')">Hapus</button> <button class="btn g" onclick="closeM()">Batal</button>`)}
 
 
 
@@ -653,6 +656,7 @@ async function loadAllLoc(){if(allLocBusy)return;allLocBusy=true;
     if(!error&&Array.isArray(data))D.allLoc=data.map(l=>({id:l.id,n:l.name}));
     else D.allLoc=[...D.loc]}
   finally{allLocBusy=false}}
+function refreshAllLoc(){if(!U||owner()){D.allLoc=[];return}loadAllLoc().then(()=>{if(((pg=='stok'&&TAB.stok=='transfer')||(pg=='exp'&&TAB.exp=='catat')||pg=='tdk')&&!$('#mo')){const a=document.activeElement;if(!(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)))renderKeep()}}).catch(()=>{})}
 function loadAllLocThen(){if(allLocBusy||D.allLoc.length)return;
   loadAllLoc().then(()=>{if(((pg=='stok'&&TAB.stok=='transfer')||(pg=='exp'&&TAB.exp=='catat')||pg=='tdk')&&!$('#mo')){const a=document.activeElement;if(!(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)))renderKeep()}}).catch(()=>{})}
 async function doLoad(parts,sl){
@@ -684,7 +688,7 @@ async function doLoad(parts,sl){
     N.exp=ex.map(e=>({id:e.id,t:+new Date(e.t),d:e.d,l:e.loc_id,c:e.cat,a:+e.amount,n:e.note,u:e.user_name,uid:e.user_id||'',emp:e.employee_name||'',eid:e.employee_id||'',st:e.status||'Selesai',vr:e.void_reason||'',vb:e.void_by||''}));
     N.aud=au.map(a=>({t:+new Date(a.t),u:a.user_name,a:a.action,o:a.object||'',r:a.reason||''}))})());
   await Promise.all(jobs);
-  if(N.loc){D.loc=N.loc;D.set=N.set;D.shifts=N.shifts;D.emps=N.emps}
+  if(N.loc){const oldL=JSON.stringify(D.loc);D.loc=N.loc;D.set=N.set;D.shifts=N.shifts;D.emps=N.emps;if(U&&!own&&D.allLoc.length&&oldL!==JSON.stringify(N.loc))setTimeout(refreshAllLoc,0)}
   if(N.users)D.users=N.users;
   if(N.ing){D.ing=N.ing;D.prod=N.prod;reindex()}
   if(N.bal)D.bal=N.bal;
@@ -717,9 +721,12 @@ function exp(){const T=okTab('exp',expTabs);return tabsH('exp',expTabs)+(T=='gaj
 const expBy=e=>{if(e.uid){if(U&&e.uid===U.id)return U.n;const u=D.users.find(x=>x.id===e.uid);if(u)return u.n}return e.u||'-'};
 const expEmp=e=>{if(e.eid){const m=D.emps.find(x=>String(x.id)===String(e.eid));if(m)return m.n}return e.emp||'-'};
 const expMine=e=>e.uid?e.uid===U.id:e.u==U.n;
-const empOpts=()=>D.emps.filter(e=>e.on).map(e=>`<option value="${e.id}">${esc(e.n)}${owner()&&e.loc?' ('+esc(lname(e.loc))+')':''}</option>`).join('');
+const empFor=l=>D.emps.filter(e=>e.on&&(!e.loc||String(e.loc)===String(l))).slice().sort((a,b)=>a.n.localeCompare(b.n,'id'));
+const empOpts=l=>{const L=empFor(l);return `<option value="">${L.length?'— pilih karyawan —':'— belum ada karyawan di toko ini —'}</option>`+L.map(e=>`<option value="${e.id}">${esc(e.n)}${e.loc?'':' (semua toko)'}</option>`).join('')};
+function empRefresh(){const sl=$('#eemp');if(!sl)return;const old=sl.value;sl.innerHTML=empOpts(V('eloc'));if(old&&[...sl.options].some(o=>o.value==old))sl.value=old;expCat()}
 function catatTab(){const own=owner(),eL=own?D.loc:(D.allLoc.length?D.allLoc:myLocs());if(!own&&!D.allLoc.length)loadAllLocThen();
-  return `<div class="card"><b>Catat pengeluaran</b><div class="f"><div><label for="eloc">Toko</label><select id="eloc">${eL.map(l=>`<option value="${l.id}" ${l.id==loc?'selected':''}>${esc(l.n)}</option>`).join('')}</select></div><div><label for="ec">Kategori</label><select id="ec" onchange="expCat()">${own?'<option value="Gaji">Gaji</option>':''}<option value="Bon">Bon</option><option value="Lainnya" selected>Lainnya</option></select></div><div id="ewr" style="display:none"><label for="eemp">Karyawan</label><select id="eemp" onchange="expCat()"><option value="">— pilih karyawan —</option>${empOpts()}</select></div><div><label for="ea">Nominal</label><input id="ea" class="rp" type="text" inputmode="numeric" oninput="fm(this)"></div><div><label for="ed">Tanggal</label><input id="ed" type="date" value="${ld()}" onchange="expCat()"></div><div><label for="en" id="enl">Alasan (wajib)</label><input id="en" placeholder="mis. beli plastik pembungkus"></div><button class="btn" onclick="doExp()">Simpan</button></div><p id="esh" class="mut" style="margin:8px 0 0"></p><div id="ee" class="err"></div></div>
+  const el0=eL.some(l=>l.id==loc)?loc:(eL[0]?eL[0].id:loc);
+  return `<div class="card"><b>Catat pengeluaran</b><div class="f"><div><label for="eloc">Toko</label><select id="eloc" onchange="empRefresh()">${eL.map(l=>`<option value="${l.id}" ${l.id==el0?'selected':''}>${esc(l.n)}</option>`).join('')}</select></div><div><label for="ec">Kategori</label><select id="ec" onchange="expCat()">${own?'<option value="Gaji">Gaji</option>':''}<option value="Bon">Bon</option><option value="Lainnya" selected>Lainnya</option></select></div><div id="ewr" style="display:none"><label for="eemp">Karyawan</label><select id="eemp" onchange="expCat()">${empOpts(el0)}</select></div><div><label for="ea">Nominal</label><input id="ea" class="rp" type="text" inputmode="numeric" oninput="fm(this)"></div><div><label for="ed">Tanggal</label><input id="ed" type="date" value="${ld()}" onchange="expCat()"></div><div><label for="en" id="enl">Alasan (wajib)</label><input id="en" placeholder="mis. beli plastik pembungkus"></div><button class="btn" onclick="doExp()">Simpan</button></div><p id="esh" class="mut" style="margin:8px 0 0"></p><div id="ee" class="err"></div></div>
 <div class="card sc"><table><tr><th>Tanggal</th><th>Cabang</th><th>Kategori</th><th>Karyawan</th><th>Nominal</th><th>Catatan</th><th>Dicatat oleh</th><th>Status</th><th></th></tr>${D.exp.filter(e=>own||expMine(e)).slice(0,50).map(e=>`<tr class="${eok(e)?'':'xv'}"><td>${e.d}</td><td>${esc(lname(e.l))}</td><td>${esc(e.c)}</td><td>${esc(expEmp(e))}</td><td class="amt">${rp(e.a)}</td><td>${esc(e.n)}</td><td>${esc(expBy(e))}</td><td>${eok(e)?'<span class="badge o">Tercatat</span>':`<span class="badge v">Batal</span><div class="mut" style="font-size:12px;white-space:normal;max-width:220px">${esc(e.vr)}${e.vb?' • oleh '+esc(e.vb):''}</div>`}</td><td>${eok(e)&&canVoidExp(e)?`<button class="btn r s" onclick="voidExp(${e.id})">Batalkan</button>`:''}</td></tr>`).join('')||'<tr><td colspan="9" class="mut">Belum ada pengeluaran.</td></tr>'}</table></div>`}
 function fillRest(x){const a=$('#ea');if(a)a.value=nf(Math.max(0,x))}
 function expCat(){const c=V('ec'),wr=$('#ewr'),sh=$('#esh');if(!wr)return;const emp=c=='Gaji'||c=='Bon';
@@ -730,6 +737,7 @@ function expCat(){const c=V('ec'),wr=$('#ewr'),sh=$('#esh');if(!wr)return;const 
 async function doExp(){const a=N('ea'),c=V('ec'),emp=V('eemp')||null,note=V('en').trim(),e=t=>{$('#ee').textContent=t},needEmp=c=='Gaji'||c=='Bon';
   if(a<=0||!V('ed'))return e('Nominal harus > 0 dan tanggal wajib diisi.');
   if(needEmp&&!emp)return e('Pilih karyawan.');
+  if(needEmp){const m=D.emps.find(x=>x.id==emp),tk=V('eloc')||loc;if(m&&m.loc&&String(m.loc)!==String(tk))return e(m.n+' bertugas di '+lname(m.loc)+'. Pilih toko '+lname(m.loc)+' atau ubah cabang karyawan di tab Gaji & Bon Karyawan.')}
   if(!needEmp&&!note)return e('Alasan pengeluaran wajib diisi.');
   try{
     const el=V('eloc')||loc,args={p_loc:el,p_d:V('ed'),p_cat:c,p_amount:a,p_note:note,p_employee:needEmp?emp:null};
@@ -752,7 +760,7 @@ async function payRefresh(force){if(!$('#payt'))return;const rows=await payLoad(
 function payMonth(v){if(!/^\d{4}-\d{2}$/.test(v))return;PAYM=v;$('#payt').innerHTML='<p class="mut">Memuat…</p>';payRefresh(true)}
 function payTblH(rows){let sa=0,bo=0,pa=0,po=0;
   const body=rows.map(r=>{const ded=abDed(r.id,PAYM,r.salary),nd=abRows(r.id,PAYM).length,after=r.salary-r.bon-ded,left=after-r.paid;sa+=r.salary;bo+=r.bon;pa+=r.paid;po+=ded;
-    return `<tr><td>${esc(r.n)}${r.on?'':' <span class="badge n">Nonaktif</span>'}</td><td>${r.loc?esc(lname(r.loc)):'Semua cabang'}</td><td>${rp(r.salary)}</td><td>${rp(r.bon)}</td><td style="color:var(${ded?'--er':'--ink'})">${ded?'− '+rp(ded)+` <span class="mut" style="font-size:12px">(${nd} hari)</span>`:'-'}</td><td>${rp(after)}</td><td>${rp(r.paid)}</td><td style="color:var(${left<0?'--er':'--ink'})"><b>${rp(left)}</b></td><td><button class="btn g s" onclick="editSalary('${r.id}')">Ubah gaji</button> <button class="btn g s" onclick="togEmp('${r.id}')">${r.on?'Nonaktifkan':'Aktifkan'}</button></td></tr>`}).join('');
+    return `<tr><td>${esc(r.n)}${r.on?'':' <span class="badge n">Nonaktif</span>'}</td><td>${r.loc?esc(lname(r.loc)):'Semua cabang'}</td><td>${rp(r.salary)}</td><td>${rp(r.bon)}</td><td style="color:var(${ded?'--er':'--ink'})">${ded?'− '+rp(ded)+` <span class="mut" style="font-size:12px">(${nd} hari)</span>`:'-'}</td><td>${rp(after)}</td><td>${rp(r.paid)}</td><td style="color:var(${left<0?'--er':'--ink'})"><b>${rp(left)}</b></td><td><button class="btn g s" onclick="editSalary('${r.id}')">Ubah gaji</button> <button class="btn g s" onclick="editEmpLoc('${r.id}')">Ubah cabang</button> <button class="btn g s" onclick="togEmp('${r.id}')">${r.on?'Nonaktifkan':'Aktifkan'}</button></td></tr>`}).join('');
   return `<table><tr><th>Karyawan</th><th>Cabang</th><th>Gaji pokok</th><th>Bon bulan ini</th><th>Potongan tidak hadir</th><th>Gaji setelah potongan</th><th>Sudah dibayar</th><th>Sisa gaji</th><th></th></tr>${body||'<tr><td colspan="9" class="mut">Belum ada karyawan. Tambahkan di bawah.</td></tr>'}${rows.length?`<tr><td><b>Total</b></td><td></td><td><b>${rp(sa)}</b></td><td><b>${rp(bo)}</b></td><td><b>${po?'− '+rp(po):'-'}</b></td><td><b>${rp(sa-bo-po)}</b></td><td><b>${rp(pa)}</b></td><td><b>${rp(sa-bo-po-pa)}</b></td><td></td></tr>`:''}</table>`}
 function payDetailH(){const rows=D.exp.filter(e=>(e.c=='Bon'||e.c=='Gaji')&&e.d.slice(0,7)==PAYM),ab=(AB.rows||[]).filter(x=>x.st==='Tercatat'&&x.d.slice(0,7)==PAYM&&HR.kinds.includes(x.k)).sort((a,b)=>a.d.localeCompare(b.d)),sal={};((D.pay&&D.pay.rows)||[]).forEach(r=>{sal[String(r.id)]=r.salary});
   const abH=`<br><b>Rincian potongan tidak hadir — ${PAYM}</b><table><tr><th>Tanggal</th><th>Karyawan</th><th>Keterangan</th><th>Potongan</th><th>Catatan</th></tr>${ab.map(x=>`<tr><td>${x.d}</td><td>${esc(x.n)}</td><td>${esc(x.k)}</td><td>− ${rp(abPerDay(sal[String(x.eid)]||0))}</td><td>${esc(x.note)}</td></tr>`).join('')||'<tr><td colspan="5" class="mut">Tidak ada potongan di bulan ini.</td></tr>'}</table>`;
@@ -772,6 +780,10 @@ function editSalary(id){const r=D.pay&&D.pay.rows.find(x=>x.id==id);if(!r)return
   modal(`<h3>Ubah gaji pokok — ${esc(r.n)}</h3><p class="mut">Gaji pokok ${PAYM} sekarang <b>${rp(r.salary)}</b>. Bulan-bulan sebelum tanggal berlaku tidak berubah.</p><label for="nsal">Gaji pokok baru per bulan (Rp)</label><input id="nsal" class="rp" type="text" inputmode="numeric" oninput="fm(this)" value="${nf(r.salary)}"><br><br><label for="nfr">Berlaku mulai bulan</label><input id="nfr" type="month" value="${PAYM}"><div id="nse" class="err"></div><br><button class="btn" onclick="saveSalary('${id}')">Simpan</button> <button class="btn g" onclick="closeM()">Batal</button>`)}
 async function saveSalary(id){const a=N('nsal'),m=V('nfr');if(V('nsal')==='')return $('#nse').textContent='Isi gaji pokok baru.';if(!/^\d{4}-\d{2}$/.test(m))return $('#nse').textContent='Pilih bulan berlaku.';
   try{await rpc('set_salary',{p_id:id,p_amount:a,p_from:m+'-01'});D.pay=null;closeM();renderKeep();toast('Gaji pokok diperbarui')}catch(x){$('#nse').textContent=x.message}}
+function editEmpLoc(id){const e=D.emps.find(x=>x.id==id);if(!e)return;
+  modal(`<h3>Cabang karyawan — ${esc(e.n)}</h3><label for="elc2">Cabang</label><select id="elc2"><option value="">Semua cabang</option>${D.loc.map(l=>`<option value="${l.id}" ${l.id==e.loc?'selected':''}>${esc(l.n)}</option>`).join('')}</select><div id="ele" class="err"></div><br><button class="btn" onclick="saveEmpLoc('${id}')">Simpan</button> <button class="btn g" onclick="closeM()">Batal</button>`)}
+async function saveEmpLoc(id){const e=D.emps.find(x=>x.id==id);if(!e)return;
+  try{await rpc('update_employee',{p_id:id,p_name:e.n,p_loc:V('elc2')||null,p_active:!!e.on});D.pay=null;closeM();await sync(['core']);toast('Cabang karyawan diperbarui')}catch(x){$('#ele').textContent=x.message}}
 async function togEmp(id){const e=D.emps.find(x=>x.id==id);if(!e)return;
   try{await rpc('update_employee',{p_id:id,p_name:e.n,p_loc:e.loc||null,p_active:!e.on});D.pay=null;await sync(['core']);toast(e.on?'Karyawan dinonaktifkan':'Karyawan diaktifkan')}catch(x){toast(x.message,0)}}
 
